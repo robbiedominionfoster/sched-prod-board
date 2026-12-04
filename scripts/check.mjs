@@ -43,13 +43,20 @@ try {
   check('R1/R4 new incident on top without reload', newTop !== firstId, `${firstId} -> ${newTop}`);
   check('R4 older rows kept', (await page.getByTestId('incident-row').count()) > rowCountBefore);
 
+  check('R2 rows carry no ack button', (await page.locator('[data-testid="incident-row"] [data-testid="ack"]').count()) === 0);
   const target = page.getByTestId('incident-row').nth(2);
   const targetId = await target.getAttribute('data-id');
+  await target.click();
+  const panel = page.getByTestId('incident-panel');
+  await panel.waitFor();
+  check('R2 row opens its incident panel, naming the id', (await panel.innerText()).includes(targetId), targetId);
+  await page.waitForTimeout(4500);
+  check('R2 panel stays on its incident across refreshes', (await panel.innerText()).includes(targetId));
   const ackReply = page.waitForEvent('console', (m) => m.text().startsWith('ack '));
-  await page.locator(`[data-testid="incident-row"][data-id="${targetId}"] [data-testid="ack"]`).click();
+  await page.getByTestId('panel-ack').click();
   const logged = (await ackReply).text();
   await page.locator(`[data-testid="incident-row"][data-id="${targetId}"] [data-testid="acked"]`).waitFor();
-  check('R2 Ack acks that incident', logged.startsWith(`ack ${targetId} `), logged.split(' ').slice(0, 3).join(' '));
+  check('R2 panel Ack acks that incident', logged.startsWith(`ack ${targetId} `), logged.split(' ').slice(0, 3).join(' '));
   await page.waitForTimeout(4500);
   check(
     'R2 acked mark survives refresh',
