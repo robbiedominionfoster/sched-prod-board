@@ -8,4 +8,10 @@ h1 { margin: 0; font-size: 22px; }
 .row.sev1 .sev { color: #b00020; font-weight: 600; }
 .row.sev2 .sev { color: #a15c00; }
 .row time { color: #555; font-variant-numeric: tabular-nums; }
+.row button { font: inherit; padding: 4px 14px; border: 1px solid #1d1d1f; border-radius: 6px; background: #fff; cursor: pointer; }
+.row button:disabled { opacity: 0.5; cursor: progress; }
+.row .acked { color: #0a7a33; font-weight: 600; }
+.row.is-acked { background: #f2fbf5; }
+.loader, .empty { color: #666; }
+.error { color: #b00020; }
 footer { color: #777; font-size: 13px; }
