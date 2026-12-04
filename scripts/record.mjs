@@ -1,10 +1,10 @@
-// Records the board in use (open-board, watch-board, ack-incident): node scripts/record.mjs <url> <out.webm>
+// Records the board in use (open-board, watch-board, ack-incident): node scripts/record.mjs <url> <out.webm> [step1|step2]
 // A caption bar and a pointer dot are drawn over the page for the viewer; the board itself is untouched.
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { chromium } from 'playwright';
 
-const [url, out = 'recordings/step1.webm'] = process.argv.slice(2);
+const [url, out = 'recordings/step1.webm', mode = 'step1'] = process.argv.slice(2);
 mkdirSync(dirname(out), { recursive: true });
 
 const overlay = () => {
@@ -16,7 +16,7 @@ const overlay = () => {
     const clock = document.createElement('div');
     clock.id = '__clock';
     clock.style.cssText =
-      'position:fixed;right:12px;top:8px;padding:2px 8px;background:#111c;color:#fff;font:12px ui-monospace,monospace;z-index:99999;pointer-events:none';
+      'position:fixed;right:12px;bottom:44px;padding:2px 8px;background:#111c;color:#fff;font:12px ui-monospace,monospace;z-index:99999;pointer-events:none';
     const dot = document.createElement('div');
     dot.style.cssText =
       'position:fixed;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:#e0245e99;border:2px solid #e0245e;z-index:99999;pointer-events:none;left:-50px;top:-50px';
@@ -72,6 +72,49 @@ top = await topId();
 await caption(`watch-board: ${top} appeared at the top without a reload`);
 await page.waitForTimeout(2500);
 
+let summary;
+if (mode === 'step2') {
+  // ack-incident (new build): aim at a row while a refresh lands, read the panel, Ack from the panel
+  const aimedRow = page.getByTestId('incident-row').nth(2);
+  const intendedId = await aimedRow.getAttribute('data-id');
+  const rb = await aimedRow.boundingBox();
+  await page.mouse.move(rb.x + rb.width / 2, rb.y + rb.height / 2, { steps: 15 });
+  top = await topId();
+  await caption(`ack-incident: on-call aims at ${intendedId} (row 3) and clicks as the board refreshes`);
+  await waitForNewTop(top);
+  await page.mouse.down();
+  await page.mouse.up();
+  const clickAt = mmss();
+  const panel = page.getByTestId('incident-panel');
+  await panel.waitFor();
+  const firstPanel = (await panel.locator('h2').textContent()).trim();
+  await page.waitForTimeout(1500);
+  if (firstPanel !== intendedId) {
+    await caption(`ack-incident: the list moved — the panel names ${firstPanel}, not ${intendedId}; nothing is acked yet`);
+    await page.waitForTimeout(2500);
+    const again = page.locator(`[data-testid="incident-row"][data-id="${intendedId}"]`);
+    const ab = await again.boundingBox();
+    await page.mouse.move(ab.x + ab.width / 2, ab.y + ab.height / 2, { steps: 15 });
+    await page.mouse.down();
+    await page.mouse.up();
+    await caption(`ack-incident: on-call picks ${intendedId} again; the panel now names ${intendedId}`);
+  } else {
+    await caption(`ack-incident: the panel names ${intendedId}`);
+  }
+  await page.waitForTimeout(2500);
+  const pa = await page.getByTestId('panel-ack').boundingBox();
+  await page.mouse.move(pa.x + pa.width / 2, pa.y + pa.height / 2, { steps: 15 });
+  await caption(`ack-incident: Ack in the panel (bound to ${intendedId}) while the list keeps updating`);
+  await page.waitForTimeout(1500);
+  await page.mouse.down();
+  await page.mouse.up();
+  const ackAt = mmss();
+  await page.locator(`[data-testid="incident-row"][data-id="${intendedId}"] [data-testid="acked"]`).waitFor();
+  const got = acks.at(-1)?.id;
+  await caption(`ack-incident: expected ${intendedId}, got ${got} — acked; new incidents still arrive at the top`);
+  await page.waitForTimeout(6000);
+  summary = { intendedId, firstPanel, ackedId: got, clickAt, ackAt };
+} else {
 // ack-incident, deliberate: aim at the 3rd row and click
 const aimed = page.getByTestId('incident-row').nth(2);
 const aimedId = await aimed.getAttribute('data-id');
@@ -103,6 +146,8 @@ const ackedRowId = await page
 const got = acks.at(-1)?.id;
 await caption(`ack-incident: aimed at ${intendedId}, but the list moved under the pointer — ${got} was acked`);
 await page.waitForTimeout(4000);
+summary = { intendedId, ackedId: got, clickAt, ackedRows: ackedRowId };
+}
 
 const video = page.video();
 await context.close();
@@ -117,6 +162,6 @@ const sha = await (async () => {
   await b.close();
   return s;
 })();
-const result = { url, sha, out, marks, acks, misAck: { intendedId, ackedId: got, clickAt, ackedRows: ackedRowId } };
+const result = { url, sha, out, marks, acks, summary };
 writeFileSync(out.replace(/\.webm$/, '.json'), JSON.stringify(result, null, 2));
-console.log(JSON.stringify(result.misAck));
+console.log(JSON.stringify(result.summary));
